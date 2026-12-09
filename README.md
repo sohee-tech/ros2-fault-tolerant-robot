@@ -19,8 +19,9 @@
 | **Fail-closed motion gating** | Missing, stale, or unhealthy inputs block restart. Nav2 velocity is held at zero if permission is missing/expired. |
 | **Recovery and mission continuity** | Existing Nav2 recovery and waypoint runner resume the interrupted delivery when authorized. |
 | **Operator monitoring** | LAN QR code → responsive mobile dashboard, live WebSocket updates, diagnosed fault status, location, recovery progress, alert history, and Safe Resume reason. |
+| **Background phone alerts (Dec 2026)** | PWA service worker + Web Push (RFC 8291/8292, no extra package) over a local HTTPS port: a CRITICAL fault reaches a locked phone with robot ID, cause, location and response; one notification per fault episode; tapping it opens the monitor. Verified on a real iPhone (iOS 18.6). |
 | **Read-only safety separation** | The web service does not publish robot motion commands or invoke recovery services. |
-| **Observed tests** | Safe Resume integration 176/176 and web monitor 75/75 in the latest runs; a real phone over home Wi-Fi displayed the normal state and mission completion. Details and intermittent results: [Automated verification](#automated-verification). |
+| **Observed tests** | Final demo scenario 36/36 (1 of 3 runs, see below), Safe Resume integration 176/176 and web monitor 75/75 in the latest runs; a real iPhone received the lock-screen fault alerts. Details and intermittent results: [Automated verification](#automated-verification). |
 
 **Demo:** `./setup_web_monitor.sh` once, then `./run_web_demo.sh` (see [Run the project](#run-the-project)). The phone must reach the laptop on the same LAN. Some campus Wi-Fi networks isolate clients; use a permitted hotspot or router in that case. QR codes contain a network-local address, not a globally accessible service.
 
@@ -298,6 +299,13 @@ States: `WAITING`, `VERIFYING`, `APPROVED`, `BLOCKED`. Thresholds are in `src/fa
 - **Causes:** only what diagnostics show, for example "LiDAR data reception stopped", never an unproven hardware claim.
 - **Old data is never shown as current:** no diagnostic data gives UNKNOWN, an invalid pose is shown as the last confirmed position with its time, and a lost connection is marked on the page while it reconnects.
 - **QR page:** shows the detected LAN address, updates when the network changes, and reports how far each phone got (page request, JavaScript, WebSocket) to separate network problems from browser problems.
+- **Background phone alerts:** while the page is closed or the phone is locked, a CRITICAL fault is pushed to subscribed phones (service worker `static/sw.js`, encryption and VAPID signing in `fault_web/webpush.py`, policy in `push_notifier.py`).
+  - Content: `[AMR-01] 긴급 장애 발생` with cause (from diagnostics), location, response (safe stop) and time.
+  - Deduplication: one emergency notification per fault episode, plus one "administrator action required" if the fault is not resolved after 30 s, plus "✅ 정상 복구" when it is resolved. A fault that flaps inside one episode is not notified again; the same fault after recovery is. Alerts that existed before a server restart are never re-sent.
+  - Tapping the notification opens (or focuses) the monitor page.
+  - Phones allow push only on https, so the monitor also serves port 8443 with a certificate from a local CA (`fault_web/tls.py`). The CA is name-constrained to private IPv4 ranges and `localhost`; keys stay in `.webpush/` (mode 600, git-ignored). The phone installs the CA once; setup steps: `src/fault_web/README.md`.
+  - Subscribe / unsubscribe / test endpoints change only the list of phones to notify; push endpoints are restricted to known push services (no arbitrary outgoing requests).
+- **Rear / rotation clearance (display only):** the page shows the free distance behind the robot and around it for in-place rotation, computed from `/scan`. It is not part of the Safe Resume decision (see [Known limitations](#known-limitations)).
 
 ---
 
@@ -365,7 +373,8 @@ The warehouse world and 2D occupancy map are generated from the same obstacle ge
 | Nav2 lifecycle recovery | **42 / 42 PASS** in the latest run, intermittent (below) |
 | Safe Resume Gate (T0-T8) | **176 / 176 PASS** in the latest run, intermittent (below) |
 | Web monitor with Gazebo faults and real browsers | **75 / 75 PASS** |
-| Unit tests (`fault_monitor`, `fault_web`) | **27 / 27 PASS** |
+| **Final demo scenario + phone push (Dec 2026)** | **36 / 36 PASS** in the latest run, 1 of 3 runs (below) |
+| Unit tests (`fault_monitor`, `fault_web`) | **51 / 51 PASS** |
 
 The first six suites were run once on the Safe Resume code. While a request is denied, the Safe Resume test also publishes 0.2 m/s on Nav2's output topic and requires final `/cmd_vel` = 0 and no ground-truth motion (at most 0.1 mm measured).
 
@@ -381,9 +390,53 @@ The cause is not confirmed, and the samples are too few to rule out an effect of
 
 The web monitor suite was last run before the later mobile-page changes (device diagnostics, connection-error messages); those changes were checked only with the unit tests and the emulated mobile browser check below.
 
-**Checked by hand, no automated suite in this repository:** a real phone on home Wi-Fi (normal state and mission completion), mobile page behaviour in emulated mobile Chromium, and shutdown with one Ctrl+C.
+### Final demo scenario (`./run_final_demo_test.sh`, 2026-12-09)
 
-**Not verified:** Safari / iOS, phone access during fault scenarios (faults were verified in desktop headless browsers), and phone access on campus Wi-Fi.
+Normal driving → LiDAR fault → safe stop → administrator alert (web page + push with the monitor page closed) → fault cleared → Safe Resume → mission resumes → Nav2 controller crash and automatic recovery → delivery complete. The push goes through Mozilla's real push service to a real headless Firefox. Motion is measured on Gazebo ground truth (`/odom_raw`) and the final `/cmd_vel`.
+
+| Measured in the passing run | Result |
+|---|---|
+| LiDAR fault → CRITICAL | 0.89 s |
+| Safe stop | 0.0 mm moved; 0.2 m/s commands injected on Nav2's output during the fault were blocked (`/cmd_vel` 0, 0.0 mm) |
+| Push | accepted by the push service 0.29 s after CRITICAL; shown by the service worker with the page closed; 1 notification during 12 s+ of CRITICAL; replaced by "정상 복구" (same tag) |
+| Safe Resume | VERIFYING 2.24 s after the fault cleared, APPROVED after 3.00 s; commands injected while VERIFYING blocked; 0.0 mm before approval; moving 0.1 s after approval |
+| Existing Nav2 automatic recovery | recovered, mission continued |
+| Delivery | COMPLETE 5/5, goal error 0.221 m (< 0.25 m), min map clearance 0.344 m |
+| Web server SIGINT | clean exit (rc 0) |
+
+Runs (none were discarded; logs of failed runs are kept locally):
+
+| Run | Result | Cause |
+|---|---|---|
+| 2026-12-08 | 34 / 36 FAIL | Laptop suspended during the run: one push failed with `Network is unreachable`, the mission timed out frozen at 0/5 |
+| 2026-12-09 14:34 | 6 / 7 FAIL (stopped in setup) | Test notification accepted by the push service (201) but not seen in the browser ~3 s later. 6 of 6 standalone deliveries arrived within 0.22 s; **cause not confirmed** (late vs. lost cannot be told from that run). A diagnostic was added that, on failure, keeps watching for 30 s; the check itself is unchanged |
+| 2026-12-09 14:36 | **36 / 36 PASS** | |
+
+After this run, one fix was made only in the web server's shutdown path (below) and checked with the Ctrl+C test; the 36/36 scenario was not repeated after it.
+
+### Real phone (2026-12-09, by hand)
+
+iPhone, iOS 18.6, home-screen web app, same Wi-Fi as the PC, CA installed and fingerprint compared:
+
+| Check | Result |
+|---|---|
+| Install CA → open https address → subscribe | PASS |
+| Test notification on the locked screen | PASS, arrived immediately |
+| LiDAR fault: "긴급 장애 발생" with cause / location / safe stop | PASS (accepted by Apple 0.94 s after CRITICAL; robot 0.1 mm moved, `/cmd_vel` 0) |
+| No repeated notification while the fault persisted | PASS (only the designed "관리자 조치 필요" after 30 s) |
+| "✅ 정상 복구" after Safe Resume (VERIFYING → APPROVED in 3.14 s, 0.0 mm before approval) | PASS |
+| Tapping the notification opens the monitor | PASS |
+| Replacing the earlier notification (same tag) | **No on iOS 18.6**: the three notifications stack (accepted as is). Replacement was seen only in Firefox |
+
+**Not verified:** Android (Chrome), campus Wi-Fi, a fully closed desktop browser (desktop browsers receive push only while the browser process runs).
+
+### Shutdown with one Ctrl+C
+
+`run_web_demo.sh gui:=false` was started in a real pseudo-terminal and one Ctrl+C was typed: **PASS in 3 runs**: script exited in 1.3-2.0 s, all 27 launched nodes "finished cleanly", 30 processes of that run gone, ports 8080/8443 free, no other process affected. The last run kept a WebSocket client connected (see the fix below).
+
+Ending the phone demo (Gazebo GUI, ~10 min run, iPhone connected) showed two problems:
+- **Web server traceback (fixed):** after the HTTPS server stopped first, the shutdown code forced the HTTP server to exit and cancelled the phone's open WebSocket. Now the other server is only asked to stop gracefully; reproduced and fixed with a connected client (1 → 0 tracebacks), then confirmed in the full-system Ctrl+C test above.
+- **`planner_server` hung on shutdown (not fixed):** it stalled while deactivating its costmap, and ROS 2 launch escalated SIGINT → SIGTERM → SIGKILL by itself. Cleanup still completed (no process or port left), and several nodes exited with code -2 (a second SIGINT while shutting down). Seen once, not in the 3 headless runs; cause not confirmed.
 
 ---
 
@@ -449,6 +502,8 @@ This runs the warehouse waypoint mission while automatically injecting Fault 1 /
 ./run_nav2_recovery_test.sh
 ./run_safe_resume_test.sh
 ./run_web_monitor_test.sh    # first: ./setup_web_monitor.sh --test
+./run_final_demo_test.sh     # final scenario + real push (internet needed); prevent sleep:
+# systemd-inhibit --what=sleep:idle:handle-lid-switch ./run_final_demo_test.sh
 ```
 
 ---
@@ -494,6 +549,7 @@ This runs the warehouse waypoint mission while automatically injecting Fault 1 /
 - [x] Validated odometry in the Nav2 velocity-feedback path
 - [x] Safe Resume Gate with fail-closed motion permit
 - [x] Administrator alerts and read-only QR mobile monitor
+- [x] Background phone push alerts (PWA + Web Push over local HTTPS), verified on a real iPhone
 
 ### Planned
 
@@ -505,12 +561,15 @@ This runs the warehouse waypoint mission while automatically injecting Fault 1 /
 
 ## Known limitations
 
-- **Goal-position error:** intermittently above 0.25 m, cause not confirmed (see [Automated verification](#automated-verification)).
-- **AMCL covariance limits:** approval 0.25 m², stay-approved 1.0 m². The first limit of 0.10 m² stopped a fault-free mission 21 times, so the limits were set from measured fault-free runs (maximum about 0.73 m²). One run still exceeded 1.0 m² and paused for about 20 s before resuming by itself.
-- **Forward-only clearance:** reverse motion and in-place rotation are not checked.
+- **Goal-position error:** intermittently above 0.25 m; not fixed. Analysis: Nav2's goal checker accepts the goal on the AMCL pose within 0.15 m, so the ground-truth error is bounded by 0.15 m + AMCL error. In all 7 logged Safe Resume runs this bound held, and both failures (0.254 m, 0.334 m) had AMCL errors of 0.210 m and 0.205 m. The passing final run reached 0.221 m with an AMCL error of 0.281 m at the goal (the Safe Resume suite's "AMCL < 0.25 m" check would have failed). AMCL accuracy is therefore the likely cause; AMCL parameters were not changed or tested, and the threshold was not relaxed.
+- **AMCL covariance limits:** approval 0.25 m², stay-approved 1.0 m². The first limit of 0.10 m² stopped a fault-free mission 21 times, so the limits were set from measured fault-free runs (maximum about 0.73 m²). One run still exceeded 1.0 m² and paused for about 20 s before resuming by itself. Across 20 logged runs with the gate this was the only covariance revocation (1.017 m²), and the same run failed the goal-error check, consistent with the AMCL accuracy issue above. Not changed.
+- **Forward-only clearance:** the Safe Resume Gate checks only the forward corridor (while approved it uses the current |speed| forward even when backing up). Nav2's BackUp / Spin behaviours do run (spin 69x, backup 20x in 33 of 110 logged runs) and pass the permit; they check only Nav2's own costmap (2 recorded "Collision Ahead" stops). Rear and rotation clearance are now shown on the monitor for reference but do not affect approval, because the gate was left unchanged.
 - **After approval:** implausible odometry and 100-500 ms control latency keep the permit and use the existing 0.10 m/s limit.
 - **No-motion AMCL updates:** requested every 2 s at rest because AMCL does not publish otherwise. Long stops were not evaluated separately.
-- **Web monitor access:** no password; anyone on the same network can view it, but nothing can be controlled. Browser-closed push notifications and remote recovery commands are not implemented.
+- **Web monitor access:** no password; anyone on the same network can view it and subscribe a phone, but nothing on the robot can be controlled. Remote recovery commands are not implemented.
+- **Phone push:** an auxiliary alert, not a safety function. It needs internet on both PC and phone (Google / Apple / Mozilla push services relay it; contents are end-to-end encrypted). A delivery that fails (e.g. network down) is logged but **not retried**, so that alert is lost (observed once). The phone must install a local CA once (remove it after the demo). iOS needs 16.4+ and a home-screen web app, and stacks notifications instead of replacing them. Do-not-disturb or battery saving can delay or suppress them.
+- **Final demo test setup check:** once, a test notification accepted by the push service was not seen in the browser within ~3 s; cause not confirmed.
+- **Shutdown:** once, at the end of the GUI demo, `planner_server` hung and was killed by ROS 2 launch's own escalation (cleanup still complete); see [Shutdown](#shutdown-with-one-ctrlc).
 - **Unexplained once:** an orphaned `gzserver` was found once during shutdown testing and did not reproduce in later runs. If it appears, the start script refuses to run and reports it instead of killing it.
 
 ---
