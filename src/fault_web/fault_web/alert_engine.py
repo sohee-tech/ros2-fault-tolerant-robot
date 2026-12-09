@@ -12,6 +12,8 @@ import math
 import re
 import time
 
+from fault_web.clearance import assess
+
 ACTIVE_RECOVERY = ('DETECTED', 'RECOVERING', 'VERIFY', 'WAIT_RETRY')
 LEVELS = {'NORMAL': 0, 'WARNING': 1, 'DEGRADED': 2, 'CRITICAL': 3}
 RECOVERY_TEXT = {'DETECTED': '장애 감지, 복구 준비', 'RECOVERING': 'Nav2 자동 복구 진행 중', 'VERIFY': 'Nav2 복구 결과 확인 중',
@@ -377,6 +379,8 @@ class AlertEngine:
                       'causes': [{'label': c['label'], 'detail': c['detail']} for c in inc['causes']] if inc else []},
             'position': pos, 'response': response, 'safe_stop': safety_on, 'speed_limit': limit,
             'cmd_vx': s.get('cmd_vx'),
+            'motion_clearance': assess(s.get('clearance') if s.get('clearance_age') is not None
+                                       and s['clearance_age'] < 1.0 else None),
             'recovery': {'state': recovery, 'text': rec_text, 'attempts': attempts, 'failed_node': s.get('failed_node'),
                          'active': recovery in ACTIVE_RECOVERY},
             'safe_resume': {'known': gate_fresh, 'state': gate_state or 'UNKNOWN', 'approved': gate_state == 'APPROVED',

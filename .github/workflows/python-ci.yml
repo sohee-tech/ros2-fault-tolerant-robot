@@ -28,10 +28,10 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest 'qrcode>=7.4,<9'
+          python -m pip install pytest 'qrcode>=7.4,<9' cryptography
 
       - name: Run ROS-independent Python unit tests
         env:
           PYTHONPATH: src/fault_web
         run: |
-          python -m pytest -q             src/fault_web/test/test_alert_engine.py             src/fault_web/test/test_visits.py
+          python -m pytest -q             src/fault_web/test/test_alert_engine.py             src/fault_web/test/test_visits.py             src/fault_web/test/test_push.py             src/fault_web/test/test_clearance.py
