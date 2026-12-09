@@ -23,6 +23,10 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{padding:3px 6px
     <div class="card warn hidden" id="warn" style="display:none"><h2>⚠ 기기 간 통신이 막혀 있을 수 있는 네트워크입니다</h2>
       <p>학교·기업용 Wi-Fi(802.1X)에서는 휴대폰이 이 PC에 접속하지 못하는 경우가 많습니다. 아래 접속 진단에 기록이 남지 않으면 핫스팟을 사용하세요.</p></div>
     <div class="card none" id="diag"><h2 id="diag-title">접속 진단</h2><p id="diag-text"></p><table id="devices"></table></div>
+    <div class="card" id="pushcard"><h2>휴대폰 백그라운드 알림 (화면 잠금·브라우저 종료 중)</h2>
+      <p>QR로 연 페이지의 "휴대폰 백그라운드 알림" 안내를 따릅니다: 인증서 1회 설치 → HTTPS 주소 → 알림 켜기.</p>
+      <p>HTTPS 주소: <b id="https-url">확인 중</b></p>
+      <p><small>알림은 브라우저 푸시 서버(Google·Mozilla·Apple)를 거치므로 PC와 휴대폰 모두 인터넷이 필요합니다. 등록된 기기: <span id="push-count">-</span></small></p></div>
     <div class="card"><h2>휴대폰 핫스팟으로 접속하기</h2><ol>
       <li>휴대폰에서 핫스팟을 켭니다. 휴대폰 데이터가 사용됩니다.</li>
       <li>이 PC의 Wi-Fi를 그 핫스팟에 연결합니다.</li>
@@ -32,7 +36,7 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{padding:3px 6px
     <div class="card"><h2>접속이 안 될 때 확인</h2><ol>
       <li>휴대폰이 LTE/5G가 아니라 위 네트워크와 같은 Wi-Fi에 연결되어 있는지</li>
       <li>QR 앱 내장 브라우저 대신 Chrome 또는 Safari에 주소를 직접 입력했는지</li>
-      <li>주소가 https가 아닌 http로 시작하는지</li>
+      <li>QR 주소(http)로 먼저 접속했는지 (https 주소는 인증서를 설치한 뒤 알림용으로 사용)</li>
       <li>휴대폰의 VPN, 비공개 릴레이, 데이터 절약 모드가 꺼져 있는지</li></ol></div>
   </div>
 </div>
@@ -61,5 +65,9 @@ async function refresh(){
       v.devices.forEach(x=>{const row=tb.insertRow();[x.ip,clock(x.page),clock(x.js),x.ws_open>0?'연결 중':clock(x.ws)].forEach(c=>{row.insertCell().textContent=c;});});}
   }catch(e){last=null;document.getElementById('main').textContent='웹 서버 연결 끊김';}
 }
-refresh();setInterval(refresh,2000);
+async function pushInfo(){
+  try{const c=await (await fetch('/api/push/config',{cache:'no-store'})).json();
+    set('https-url',c.enabled?((c.https_urls||[])[0]||'HTTPS 꺼짐'):'알림 기능 꺼짐');set('push-count',String((c.subscriptions||[]).length)+'대');}catch(e){}
+}
+refresh();setInterval(refresh,2000);pushInfo();setInterval(pushInfo,5000);
 </script></body></html>

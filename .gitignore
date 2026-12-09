@@ -43,6 +43,10 @@ results/*
 !results/safe_resume_summary.csv
 !results/safe_resume_summary.json
 !results/web_monitor_summary.json
+!results/final_demo_summary.json
 
 # Web monitor virtualenv (setup_web_monitor.sh)
 .venv_web/
+
+# Phone push: VAPID key, subscriptions, local CA (private, created by fault_web)
+.webpush/

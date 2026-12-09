@@ -1,0 +1,39 @@
+{
+  "generated": "2026-12-09T14:40:44",
+  "test_passed": true,
+  "checks_passed": 36,
+  "checks_total": 36,
+  "failed_checks": [],
+  "results": {
+    "push": {
+      "accepted_after_critical_s": 0.29,
+      "title": "🚨 [AMR-01] 긴급 장애 발생",
+      "body": "원인: LiDAR 데이터 수신 중단\n위치: 출발 구역\n대응: 안전 정지\n14:36:58 · 시스템 CRITICAL",
+      "tag": "AMR-01-incident-1"
+    },
+    "safe_resume": {
+      "verifying_after_clear_s": 2.24,
+      "approved_after_verifying_s": 3.0,
+      "moved_mm": 0.0
+    },
+    "mission": {
+      "complete": true,
+      "reached": 5,
+      "goal_error_m": 0.221,
+      "amcl_error_at_goal_m": 0.281,
+      "min_clearance_m": 0.344
+    },
+    "notifications": [
+      "test",
+      "1:fault",
+      "1:resolved:8",
+      "2:fault",
+      "2:resolved:17"
+    ]
+  },
+  "not_automated": [
+    "tapping the notification on a phone",
+    "real phone delivery (Android / iOS)",
+    "fully closed desktop browser"
+  ]
+}

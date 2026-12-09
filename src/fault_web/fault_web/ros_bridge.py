@@ -14,7 +14,10 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Float64, String, UInt64
+
+from fault_web.clearance import clearance
 
 LATCHED = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
@@ -44,6 +47,8 @@ class StatusNode(Node):
         self.create_subscription(String, 'safe_resume/status', self.on_gate, FAST)
         self.create_subscription(String, 'mission/status', self.on_mission, LATCHED)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self.on_pose, LATCHED)
+        self.sub(LaserScan, 'scan', 'clearance', FAST,     # display only: rear / rotation clearance
+                 lambda m: clearance(m.ranges, m.angle_min, m.angle_increment, m.range_min))
 
     def sub(self, msg_type, topic, key, qos, read):
         def callback(msg):
@@ -97,7 +102,8 @@ class StatusNode(Node):
             s['health'] = dict(self.v['health'])
             age = lambda k: now - self.t[k] if k in self.t else None
             s.update(health_age=age('scan_age'), safety_age=age('safety'), nav2_age=age('nav2_nodes'),
-                     gate_status_age=age('gate_status'), mission_age=age('mission'))
+                     gate_status_age=age('gate_status'), mission_age=age('mission'),
+                     clearance_age=age('clearance'))
         return s
 
 
